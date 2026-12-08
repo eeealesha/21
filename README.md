@@ -10,7 +10,6 @@
 | DA4_med – DA8_med | Курс «Здоровье+» (ниже): Excel, SQL, Python, Dash, A/B-тест. DA8_med — последний проект интенсива |
 
 Общее описание DA1–DA3: [`DA_med_overview.md`](DA_med_overview.md). Датасеты DA1–DA3: [`shared_dataset/`](shared_dataset/).
-Архив предыдущих версий (офлайн-формат, проект CRISP-DM): папки `Офлайн/` и `Онлайн/` — в интенсив не входят.
 
 ---
 
