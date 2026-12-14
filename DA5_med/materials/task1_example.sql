@@ -1,39 +1,31 @@
--- Пример оформления файла для Задания 1.
--- Это шаблон — он показывает только ФОРМАТ записи запросов.
--- Конкретные вопросы и условия — в readme.md.
--- Не копируй — напиши свои запросы самостоятельно!
+-- DA5_med. Пример оформления пяти запросов в одном файле.
+-- Запросы выполняются на datasets/clinic.db и показывают другие срезы.
+-- Условия своего задания возьми из readme.md.
 
 -- Вопрос 1:
--- Пример: выбрать все строки из таблицы patients с условием по столбцу district,
--- отсортированные по фамилии от А до Я.
-SELECT patient_id, first_name, last_name, district
+SELECT patient_id, first_name, last_name
 FROM patients
-WHERE district = 'Название_района'
-ORDER BY last_name ASC;
+WHERE gender = 'Ж'
+ORDER BY first_name, patient_id;
 
 -- Вопрос 2:
--- Пример: выбрать записи из таблицы appointments с двумя условиями одновременно.
-SELECT appointment_id, appointment_date, revenue
+SELECT appointment_id, appointment_date, booked_price
 FROM appointments
-WHERE status = 'Нужный_статус'
-  AND revenue > 0; -- замени 0 на нужное пороговое значение
+WHERE status = 'Проведён'
+  AND wait_time_minutes < 20;
 
 -- Вопрос 3:
--- Пример: получить уникальный список значений из столбца.
-SELECT DISTINCT название_столбца AS псевдоним
-FROM название_таблицы;
+SELECT DISTINCT district AS район
+FROM patients;
 
 -- Вопрос 4:
--- Пример: отсортировать по убыванию и ограничить количество строк.
-SELECT id_столбец, числовой_столбец
-FROM название_таблицы
-ORDER BY числовой_столбец DESC
-LIMIT 10;
+SELECT service_id, service_name, base_price
+FROM services
+ORDER BY base_price DESC, service_id
+LIMIT 3;
 
 -- Вопрос 5:
--- Пример: фильтрация по дате.
--- В SQLite даты хранятся как текст в формате 'YYYY-MM-DD' — сравнение работает лексикографически.
-SELECT doctor_id, first_name, last_name, hire_date
-FROM doctors
-WHERE hire_date > 'YYYY-MM-DD' -- замени на нужную дату
-ORDER BY hire_date DESC;
+SELECT appointment_id, appointment_date
+FROM appointments
+WHERE appointment_date < '2022-05-01'
+ORDER BY appointment_date, appointment_id;

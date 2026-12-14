@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Генератор датасета для Проекта 1: Введение и Основы работы с данными
+Генератор датасета для DA4_med. Введение и основы работы с данными
 Клиника «Здоровье+» — намеренно «грязная» выгрузка для упражнений по очистке
 """
 import random
@@ -23,7 +23,7 @@ M_FIRST = ["Александр","Дмитрий","Михаил","Андрей","
 F_FIRST = ["Анна","Мария","Елена","Ольга","Наталья","Екатерина","Татьяна",
             "Ирина","Светлана","Юлия","Виктория","Ксения","Дарья","Алина"]
 
-# Специализации (совпадают с проектами 2–6)
+# Специализации (в DA5_med стоматология есть в справочнике, но без записей)
 SPECIALTIES_CLEAN = ["Терапия","Хирургия","Неврология","Кардиология","Педиатрия"]
 
 # Намеренно «грязные» варианты написания специализаций (будут смешаны)
@@ -112,7 +112,7 @@ for spec in SPECIALTIES_CLEAN:
     for _ in range(60):
         gender = random.choice(["М", "Ж"])
         patient_name = rand_patient_name(gender)
-        age = random.randint(18, 80)
+        age = random.randint(5, 17) if spec == "Педиатрия" else random.randint(18, 80)
         visit_date = START_DATE + timedelta(days=random.randint(0, DATE_RANGE))
         is_cancelled = random.random() < CANCEL_PROB[spec]
 
@@ -163,7 +163,7 @@ out_path = os.path.join(SCRIPT_DIR, "raw_clinic_data.csv")
 
 # UTF-8-BOM для корректного открытия в Windows Excel
 with open(out_path, "w", newline="", encoding="utf-8-sig") as f:
-    writer = csv.DictWriter(f, fieldnames=COLS, delimiter=";")
+    writer = csv.DictWriter(f, fieldnames=COLS, delimiter=";", lineterminator="\n")
     writer.writeheader()
     writer.writerows(rows)
 

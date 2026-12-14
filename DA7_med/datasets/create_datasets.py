@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Генератор датасетов для Проекта 4: Визуализация данных и Dashboards
-Клиника «Здоровье+»
+DA7_med. Служебный генератор учебных данных клиники «Здоровье+».
+Готовые CSV приложены к проекту. Запуск перезаписывает их.
 """
 import random
 import os
@@ -101,26 +101,37 @@ doc_by_specialty = {
     for spec in SPECIALTIES
 }
 
-# ── Generate clinic_visits.csv ────────────────────────────────────────────
-# Весь 2024 год → месячный тренд виден на line chart
+# Идентификатор принадлежит человеку. Возраст дан на начало отчётного года.
+patients = []
+for patient_id in range(1, 301):
+    gender = random.choice(["М", "Ж"])
+    patients.append({
+        "patient_id": patient_id,
+        "patient_name": rand_full_name(gender),
+        "age": random.randint(5, 85),
+        "gender": gender,
+        "district": random.choice(DISTRICTS),
+    })
+
+adults = [p for p in patients if p["age"] >= 18]
+children = [p for p in patients if p["age"] < 18]
 
 START_VISIT = date(2024, 1, 1)
 END_VISIT   = date(2024, 12, 31)
-VISIT_RANGE = (END_VISIT - START_VISIT).days
+DENTAL_OPENING = date(2024, 7, 1)
 
 visits = []
 visit_id = 1
 
-# ~83 визита на направление × 6 = ~500 строк
+# По 83 записи на каждое из шести направлений.
 for spec in SPECIALTIES:
     spec_docs = doc_by_specialty[spec]
+    pool = children if spec == "Педиатрия" else adults
+    start = DENTAL_OPENING if spec == "Стоматология" else START_VISIT
     for _ in range(83):
         doc = random.choice(spec_docs)
-        gender = random.choice(["М", "Ж"])
-        patient_name = rand_full_name(gender)
-        age_val = random.randint(5, 85)
-        district = random.choice(DISTRICTS)
-        visit_date = START_VISIT + timedelta(days=random.randint(0, VISIT_RANGE))
+        patient = random.choice(pool)
+        visit_date = start + timedelta(days=random.randint(0, (END_VISIT - start).days))
         status = "Отменён" if random.random() < CANCEL_PROB[spec] else "Проведён"
 
         # Отменённые визиты: выручка и ожидание = 0
@@ -134,11 +145,7 @@ for spec in SPECIALTIES:
         visits.append({
             "visit_id":      visit_id,
             "visit_date":    visit_date.isoformat(),
-            "patient_id":    random.randint(1, 300),
-            "patient_name":  patient_name,
-            "age":           age_val,
-            "gender":        gender,
-            "district":      district,
+            **patient,
             "doctor_id":     doc["doctor_id"],
             "doctor_name":   doc["doctor_name"],
             "specialty":     spec,
@@ -149,7 +156,7 @@ for spec in SPECIALTIES:
         })
         visit_id += 1
 
-# Инъекция пропусков: 15 в age, 10 в district — для Task 2 (EDA с пропусками)
+# Пропуски отдельных записей имитируют неполную выгрузку из МИС.
 for i in random.sample(range(len(visits)), 15):
     visits[i]["age"] = ""
 for i in random.sample(range(len(visits)), 10):
@@ -162,7 +169,7 @@ VISIT_COLS = [
 
 visits_path = os.path.join(SCRIPT_DIR, "clinic_visits.csv")
 with open(visits_path, "w", newline="", encoding="utf-8") as f:
-    writer = csv.DictWriter(f, fieldnames=VISIT_COLS)
+    writer = csv.DictWriter(f, fieldnames=VISIT_COLS, lineterminator="\n")
     writer.writeheader()
     writer.writerows(visits)
 
@@ -171,7 +178,7 @@ STAFF_COLS = ["doctor_id","doctor_name","specialty","branch","hire_date","salary
 
 staff_path = os.path.join(SCRIPT_DIR, "clinic_staff.csv")
 with open(staff_path, "w", newline="", encoding="utf-8") as f:
-    writer = csv.DictWriter(f, fieldnames=STAFF_COLS)
+    writer = csv.DictWriter(f, fieldnames=STAFF_COLS, lineterminator="\n")
     writer.writeheader()
     for d in doctors:
         writer.writerow({k: d[k] for k in STAFF_COLS})

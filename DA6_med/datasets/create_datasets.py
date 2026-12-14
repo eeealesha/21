@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Генератор датасетов для Проекта 3: Python + Pandas
+Генератор датасетов для DA6_med. Python и pandas
 Клиника «Здоровье+»
 """
 import random
@@ -8,7 +8,7 @@ import os
 import sys
 import math
 import csv
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 random.seed(42)
 
@@ -22,7 +22,7 @@ except ImportError:
     print("Запусти: pip install fpdf2")
     sys.exit(1)
 
-# ── Name pools (same as project_2) ────────────────────────────────────
+# ── Name pools (same as DA5_med) ────────────────────────────────────
 M_LAST  = ["Иванов","Петров","Сидоров","Смирнов","Козлов","Новиков","Морозов",
             "Попов","Лебедев","Ковалёв","Орлов","Волков","Соколов","Зайцев",
             "Павлов","Семёнов","Голубев","Виноградов","Богданов","Воробьёв"]
@@ -121,7 +121,12 @@ doc_by_specialty = {spec: [d for d in doctors if d["specialty"] == spec] for spe
 
 START_VISIT = date(2022, 1, 1)
 END_VISIT   = date(2024, 12, 31)
-VISIT_RANGE = (END_VISIT - START_VISIT).days
+# Возраст из справочника зафиксирован на конец отчётного периода.
+patients = {}
+for pid in range(1, 251):
+    gender = random.choice(["М", "Ж"])
+    age = random.randint(7, 17) if pid <= 50 else random.randint(21, 85)
+    patients[pid] = (rand_full_name(gender), gender, age, random.choice(DISTRICTS))
 
 visits = []
 visit_id = 1
@@ -130,18 +135,17 @@ for spec in SPECIALTIES:
     spec_docs = doc_by_specialty[spec]
     for _ in range(100):
         doc = random.choice(spec_docs)
-        gender = random.choice(["М", "Ж"])
-        patient_name = rand_full_name(gender)
-        age_val = random.randint(5, 85)
-        district = random.choice(DISTRICTS)
-        visit_date = START_VISIT + timedelta(days=random.randint(0, VISIT_RANGE))
+        pid = random.randint(1, 50) if spec == "Педиатрия" else random.randint(51, 250)
+        patient_name, gender, age_val, district = patients[pid]
+        start = max(START_VISIT, date.fromisoformat(doc["hire_date"]))
+        visit_date = start + timedelta(days=random.randint(0, (END_VISIT - start).days))
         status = "Отменён" if random.random() < CANCEL_PROB[spec] else "Проведён"
         service = random.choice(SPECIALTY_SERVICES[spec])
-        revenue = revenue_for(spec)
-        wait = random.randint(10, 90)
+        revenue = revenue_for(spec) if status == "Проведён" else 0.0
+        wait = random.randint(10, 90) if status == "Проведён" else 0
         visits.append({
             "visit_id":       visit_id,
-            "patient_id":     random.randint(1, 250),
+            "patient_id":     pid,
             "patient_name":   patient_name,
             "age":            age_val,
             "gender":         gender,
@@ -169,33 +173,29 @@ for i in district_null_indices:
 # Ensure at least 25 rows with wait_time_min > 60
 over60 = [v for v in visits if v["wait_time_min"] > 60]
 if len(over60) < 25:
-    sample = random.sample([v for v in visits if v["wait_time_min"] <= 60], 25 - len(over60))
+    sample = random.sample([v for v in visits if v["status"] == "Проведён" and v["wait_time_min"] <= 60], 25 - len(over60))
     for v in sample:
         v["wait_time_min"] = random.randint(61, 90)
 
 visits_path = os.path.join(SCRIPT_DIR, "clinic_visits.csv")
-if os.path.exists(visits_path):
-    os.remove(visits_path)
 
 VISIT_COLS = ["visit_id","patient_id","patient_name","age","gender","district",
               "doctor_id","doctor_name","specialty","branch","visit_date",
               "status","service","revenue","wait_time_min"]
 
 with open(visits_path, "w", newline="", encoding="utf-8") as f:
-    writer = csv.DictWriter(f, fieldnames=VISIT_COLS)
+    writer = csv.DictWriter(f, fieldnames=VISIT_COLS, lineterminator="\n")
     writer.writeheader()
     writer.writerows(visits)
 
 # ── Generate clinic_staff.csv ──────────────────────────────────────────
 
 staff_path = os.path.join(SCRIPT_DIR, "clinic_staff.csv")
-if os.path.exists(staff_path):
-    os.remove(staff_path)
 
 STAFF_COLS = ["doctor_id","first_name","last_name","specialty","branch","city","hire_date","salary_per_visit"]
 
 with open(staff_path, "w", newline="", encoding="utf-8") as f:
-    writer = csv.DictWriter(f, fieldnames=STAFF_COLS)
+    writer = csv.DictWriter(f, fieldnames=STAFF_COLS, lineterminator="\n")
     writer.writeheader()
     for d in doctors:
         writer.writerow({k: d[k] for k in STAFF_COLS})
@@ -243,6 +243,7 @@ if os.path.exists(pdf_path):
     os.remove(pdf_path)
 
 pdf = FPDF()
+pdf.set_creation_date(datetime(2024, 1, 1, tzinfo=timezone.utc))
 pdf.add_page()
 pdf.add_font("DejaVu", "", font_path)
 pdf.set_font("DejaVu", size=14)

@@ -4,13 +4,16 @@
 # Конкретные задания и условия — в readme.md.
 # Не копируй — пиши свой код самостоятельно!
 
+from pathlib import Path
+
 import dash
 from dash import dcc, html, Input, Output
 import plotly.express as px
 import pandas as pd
 
 # ── Загрузка данных ───────────────────────────────────────────────────────
-df = pd.read_csv("../datasets/clinic_visits.csv")   # замени путь если нужно
+data_dir = Path(__file__).resolve().parents[1] / "datasets"
+df = pd.read_csv(data_dir / "clinic_visits.csv")
 
 # ── Приложение ────────────────────────────────────────────────────────────
 app = dash.Dash(__name__)
@@ -39,7 +42,7 @@ app.layout = html.Div([
     Input("example-dropdown", "value"),
 )
 def update_chart(selected_value):
-    filtered = df[df["specialty"] == selected_value]    # замени логику фильтрации
+    filtered = df[(df["specialty"] == selected_value) & (df["status"] == "Проведён")]
 
     fig = px.bar(
         filtered,

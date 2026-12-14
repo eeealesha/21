@@ -15,7 +15,9 @@
 Файлы создаются рядом со скриптом.
 """
 
+import argparse
 import csv
+from shutil import copyfile
 import random
 from pathlib import Path
 
@@ -129,7 +131,7 @@ def write_dataset_v1(mos):
 
     fieldnames = list(rows[0].keys())
     with path.open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer = csv.DictWriter(f, fieldnames=fieldnames, lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
     return path, len(rows)
@@ -142,7 +144,7 @@ def write_dataset_v2(mos):
     path = OUTPUT_DIR / "dataset_v2.csv"
     rows = []
     for mo in mos:
-        # Снимок состояния кадров и оборудования (статичен по году, помесячно повторяется)
+        # Снимок состояния кадров и оборудования (помесячное моделирование)
         for year in (2023, 2024):
             for month_idx, month in enumerate(MONTHS, start=1):
                 # Сезонность: зима и лето чуть выше летальность
@@ -163,7 +165,7 @@ def write_dataset_v2(mos):
                 echo_units = max(1, int(random.gauss(8 * mo["capacity_factor"], 2)))
                 ct_units = max(0, int(random.gauss(2 * mo["capacity_factor"], 1)))
                 angiograph_units = max(0, int(random.gauss(1.0 if mo["region"] == "Регион А" else 0.5, 0.6)))
-                echo_avg_age = round(random.gauss(mo["equipment_age_mean"], 1.5), 1)
+                echo_avg_age = max(0.0, round(random.gauss(mo["equipment_age_mean"], 1.5), 1))
 
                 # Время «дверь — баллон» (до ЧКВ): зависит от вакансий кардиологов
                 time_to_pci = round(random.gauss(35 + vac_cardio * 1.5, 8), 1)
@@ -239,7 +241,7 @@ def write_dataset_v2(mos):
         rows[i]["deaths"] = 0
         rows[i]["letality_pct"] = 0.0
 
-    # 6) echo_units = 0 в 2 МО (несогласованность: при этом time_to_pci_min > 0)
+    # 6) echo_units = 0 в 2 МО (при этом указан средний возраст отсутствующей техники)
     for mo_id in ("МО-Б06", "МО-А12"):
         i = find_idx(mo_id, 2024, "декабрь")
         rows[i]["echo_units"] = 0
@@ -254,7 +256,7 @@ def write_dataset_v2(mos):
 
     fieldnames = list(rows[0].keys())
     with path.open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer = csv.DictWriter(f, fieldnames=fieldnames, lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
     return path, len(rows), clean_rows
@@ -298,7 +300,7 @@ def write_dataset_v3(mos, v2_clean_rows):
 
     fieldnames = list(rows[0].keys())
     with path.open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer = csv.DictWriter(f, fieldnames=fieldnames, lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
     return path, len(rows)
@@ -312,7 +314,7 @@ def _v3_row(mo, year, month, month_idx, admitted, discharged, transferred, death
     echo_units = max(1, int(random.gauss(8 * mo["capacity_factor"], 2)))
     ct_units = max(0, int(random.gauss(2 * mo["capacity_factor"], 1)))
     angiograph_units = max(0, int(random.gauss(1.0 if mo["region"] == "Регион А" else 0.5, 0.6)))
-    echo_avg_age = round(random.gauss(mo["equipment_age_mean"], 1.5), 1)
+    echo_avg_age = max(0.0, round(random.gauss(mo["equipment_age_mean"], 1.5), 1))
     time_to_pci = max(8, round(random.gauss(35 + vac_cardio * 1.5, 8), 1))
 
     return {
@@ -345,6 +347,13 @@ def _v3_row(mo, year, month, month_idx, admitted, discharged, transferred, death
 # ---------- Точка входа ----------
 
 def main():
+    parser = argparse.ArgumentParser(description="Обновить учебные данные DA1–DA3.")
+    parser.add_argument("--sync", action="store_true", help="Скопировать CSV в папки проектов")
+    args = parser.parse_args()
+    targets = [OUTPUT_DIR.parent / f"DA{i}_med" for i in range(1, 4)]
+    if args.sync and not all((d / "readme.md").is_file() for d in targets):
+        parser.error("--sync требует общего репозитория DA1–DA3")
+
     mos = build_mo_list()
     print(f"Сгенерировано МО: {len(mos)} (12 на регион)")
 
@@ -358,6 +367,12 @@ def main():
     print(f"  {p3.name:20s} {n3} строк (24 МО × 36 месяцев)")
 
     print("Готово. Все три CSV рядом со скриптом.")
+    if args.sync:
+        for source, project in zip((p1, p2, p3), targets):
+            folder = project / "datasets"
+            folder.mkdir(exist_ok=True)
+            copyfile(source, folder / source.name)
+            print(f"Обновлён {project.name}/datasets/{source.name}")
 
 
 if __name__ == "__main__":

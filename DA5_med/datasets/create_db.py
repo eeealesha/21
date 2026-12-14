@@ -1,4 +1,6 @@
+"""Служебная сборка DA5_med. Участники используют готовый clinic.db."""
 import sqlite3
+import tempfile
 import random
 import os
 from datetime import date, timedelta
@@ -7,10 +9,9 @@ random.seed(42)
 
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "clinic.db")
 
-if os.path.exists(DB_PATH):
-    os.remove(DB_PATH)
-
-conn = sqlite3.connect(DB_PATH)
+work = tempfile.TemporaryDirectory(dir=os.path.dirname(DB_PATH))
+build_path = os.path.join(work.name, "clinic.db")
+conn = sqlite3.connect(build_path)
 conn.execute("PRAGMA foreign_keys = ON")
 cur = conn.cursor()
 
@@ -58,8 +59,9 @@ CREATE TABLE appointments (
     patient_id        INTEGER NOT NULL REFERENCES patients(patient_id),
     doctor_id         INTEGER NOT NULL REFERENCES doctors(doctor_id),
     appointment_date  TEXT NOT NULL,
-    status            TEXT NOT NULL,
-    revenue           REAL NOT NULL,
+    status            TEXT NOT NULL CHECK(status IN ('Проведён','Отменён')),
+    booked_price      REAL NOT NULL CHECK(booked_price > 0),
+    revenue           REAL NOT NULL CHECK(revenue = CASE WHEN status='Проведён' THEN booked_price ELSE 0 END),
     wait_time_minutes INTEGER NOT NULL,
     service_id        INTEGER NOT NULL REFERENCES services(service_id)
 );
@@ -123,7 +125,7 @@ F_FIRST = ["Анна","Мария","Елена","Ольга","Наталья","�
 DISTRICTS = ["Центральный","Северный","Южный","Западный","Восточный","Замоскворечье"]
 
 START_BIRTH = date(1950, 1, 1)
-END_BIRTH   = date(2010, 12, 31)
+END_BIRTH   = date(2003, 12, 31)
 BIRTH_RANGE = (END_BIRTH - START_BIRTH).days
 
 patients = []
@@ -136,6 +138,8 @@ for pid in range(1, 251):
         fn = random.choice(F_FIRST)
         ln = random.choice(F_LAST)
     bd = START_BIRTH + timedelta(days=random.randint(0, BIRTH_RANGE))
+    if pid % 5 == 0:
+        bd = date(2008, 1, 1) + timedelta(days=random.randint(0, 365 * 8))
     dist = random.choice(DISTRICTS)
     # Ensure at least 30 patients in 'Центральный' for Task 1
     if pid <= 30:
@@ -172,7 +176,6 @@ cur.executemany("INSERT INTO doctors VALUES (?,?,?,?,?,?)", doctors)
 
 START_APT = date(2022, 1, 1)
 END_APT   = date(2024, 6, 30)
-APT_RANGE = (END_APT - START_APT).days
 
 SPECIALTY_SERVICES = {
     1: [1, 2, 3],
@@ -189,126 +192,68 @@ doc_spec = {d[0]: d[3] for d in doctors}
 # Eligible doctors: IDs 1–22, excluding dentists (specialty 6 → no services)
 eligible_docs = [d[0] for d in doctors if d[0] <= 22 and SPECIALTY_SERVICES.get(d[3], [])]
 
-def pick_doctor_and_service():
-    doc_id = random.choice(eligible_docs)
-    spec = doc_spec[doc_id]
-    svc_id = random.choice(SPECIALTY_SERVICES[spec])
-    return doc_id, svc_id
+hire_dates = {d[0]: date.fromisoformat(d[4]) for d in doctors}
+prices = {s[0]: s[2] for s in SERVICES}
+patient_pools = {
+    is_child: [p[0] for p in patients if (p[0] % 5 == 0) == is_child]
+    for is_child in (True, False)
+}
+doctors_by_age = {
+    is_child: [did for did in eligible_docs if (doc_spec[did] == 5) == is_child]
+    for is_child in (True, False)
+}
 
-appointments = []
-apt_id = 1
 
-# Give first 50 patients 3–6 appointments each (guaranteed for Task 6 window functions)
-for pid in range(1, 51):
-    n = random.randint(3, 6)
-    for _ in range(n):
-        doc_id, svc_id = pick_doctor_and_service()
-        base = next(s[2] for s in SERVICES if s[0] == svc_id)
-        revenue = round(base * random.uniform(0.85, 1.20), 2)
+def add_record(pid, did, service_id, when, status, price, wait):
+    if when < hire_dates[did]:
+        raise ValueError("Запись до найма врача")
+    completed = status == "Проведён"
+    cur.execute("""
+        INSERT INTO appointments
+          (patient_id, doctor_id, appointment_date, status, booked_price,
+           revenue, wait_time_minutes, service_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    """, (pid, did, when.isoformat(), status, price, price if completed else 0,
+          wait if completed else 0, service_id))
+
+
+# Задание 6.5. Три пациента с известным интервалом более 90 дней.
+for pid in (1, 2, 3):
+    for delta in (0, 100, 130):
+        did = 1
+        when = max(START_APT, hire_dates[did]) + timedelta(days=delta)
+        add_record(pid, did, 1, when, "Проведён", prices[1], random.randint(15, 50))
+
+for pid in range(4, 251):
+    visits = random.randint(3, 6) if pid <= 50 else random.randint(0, 2)
+    for _ in range(visits):
+        did = random.choice(doctors_by_age[pid % 5 == 0])
+        service_id = random.choice(SPECIALTY_SERVICES[doc_spec[did]])
+        start = max(START_APT, hire_dates[did])
+        when = start + timedelta(days=random.randint(0, (END_APT - start).days))
         status = "Проведён" if random.random() < 0.82 else "Отменён"
-        apt_date = START_APT + timedelta(days=random.randint(0, APT_RANGE))
-        wait = random.randint(10, 90)
-        appointments.append((apt_id, pid, doc_id, apt_date.isoformat(), status, revenue, wait, svc_id))
-        apt_id += 1
+        # Целые рубли исключают расхождения в значении RANK из-за двоичной арифметики.
+        price = round(prices[service_id] * random.uniform(0.85, 1.20))
+        add_record(pid, did, service_id, when, status, price, random.randint(10, 90))
 
-# Give remaining patients 0–2 appointments each
-for pid in range(51, 251):
-    n = random.randint(0, 2)
-    for _ in range(n):
-        doc_id, svc_id = pick_doctor_and_service()
-        base = next(s[2] for s in SERVICES if s[0] == svc_id)
-        revenue = round(base * random.uniform(0.85, 1.20), 2)
-        status = "Проведён" if random.random() < 0.82 else "Отменён"
-        apt_date = START_APT + timedelta(days=random.randint(0, APT_RANGE))
-        wait = random.randint(10, 90)
-        appointments.append((apt_id, pid, doc_id, apt_date.isoformat(), status, revenue, wait, svc_id))
-        apt_id += 1
+# Задание 6.2. Выравниваем суммы двух лидеров только по проведённым приёмам.
+first, second = cur.execute("""
+    SELECT doctor_id, SUM(revenue) AS total
+    FROM appointments JOIN doctors USING(doctor_id)
+    WHERE specialty_id = 4 AND status = 'Проведён'
+    GROUP BY doctor_id ORDER BY total DESC, doctor_id LIMIT 2
+""").fetchall()
+difference = int(first[1] - second[1])
+if difference:
+    count = max(1, round(difference / prices[10]))
+    unit, extra = divmod(difference, count)
+    for i in range(count):
+        pid = patient_pools[False][i + 4]
+        add_record(pid, second[0], 10, END_APT - timedelta(days=i),
+                   "Проведён", unit + (i < extra), 20)
 
-# Ensure appointments with revenue > 3000 and status='Отменён' exist (Task 1, Q2)
-for _ in range(15):
-    doc_id, svc_id = pick_doctor_and_service()
-    base = next(s[2] for s in SERVICES if s[0] == svc_id)
-    revenue = round(max(3100.0, base * random.uniform(0.9, 1.2)), 2)
-    apt_date = START_APT + timedelta(days=random.randint(0, APT_RANGE))
-    base = next(s[2] for s in SERVICES if s[0] == svc_id)
-    revenue = round(max(3100.0, base * random.uniform(0.9, 1.2)), 2)
-    apt_date = START_APT + timedelta(days=random.randint(0, APT_RANGE))
-    wait = random.randint(10, 75)
-    pid = random.randint(1, 250)
-    appointments.append((apt_id, pid, doc_id, apt_date.isoformat(), "Отменён", revenue, wait, svc_id))
-    apt_id += 1
-
-# Ensure wait_time > 60 minutes entries exist (Task 5, comfort_level)
-for _ in range(20):
-    doc_id, svc_id = pick_doctor_and_service()
-    base = next(s[2] for s in SERVICES if s[0] == svc_id)
-    revenue = round(base * random.uniform(0.9, 1.2), 2)
-    apt_date = START_APT + timedelta(days=random.randint(0, APT_RANGE))
-    wait = random.randint(61, 120)
-    pid = random.randint(1, 250)
-    appointments.append((apt_id, pid, doc_id, apt_date.isoformat(), "Проведён", revenue, wait, svc_id))
-    apt_id += 1
-
-cur.executemany(
-    "INSERT INTO appointments VALUES (?,?,?,?,?,?,?,?)",
-    appointments
-)
-
-# ── Injection: 3 patients with >90 day gaps between visits (Task 6 LEAD) ──
-
-gap_patients = [1, 2, 3]
-# Use only doctors with non-empty service lists for gap injection
-eligible_gap_docs = [d[0] for d in doctors if SPECIALTY_SERVICES.get(doc_spec[d[0]], [])]
-for pid in gap_patients:
-    # Remove existing appointments for this patient and insert ordered ones with a gap
-    cur.execute("DELETE FROM appointments WHERE patient_id = ?", (pid,))
-    base_date = date(2022, 3, 1)
-    apt_dates = [base_date, base_date + timedelta(days=100), base_date + timedelta(days=130)]
-    for i in range(3):
-        apt_date = apt_dates[i]
-        doc_id = eligible_gap_docs[i % len(eligible_gap_docs)]
-        spec = doc_spec[doc_id]
-        svc_list = SPECIALTY_SERVICES[spec]
-        svc_id = svc_list[0]
-        base_price = next(s[2] for s in SERVICES if s[0] == svc_id)
-        revenue = round(base_price * random.uniform(0.9, 1.1), 2)
-        wait = random.randint(15, 50)
-        cur.execute(
-            "INSERT INTO appointments VALUES (?,?,?,?,?,?,?,?)",
-            (apt_id, pid, doc_id, apt_date.isoformat(), "Проведён", revenue, wait, svc_id)
-        )
-        apt_id += 1
-
-# ── Injection: RANK tie — two cardiologists with equal total revenue ──
-
-# Find two cardiologists (specialty_id=4, doctors not 23/24)
-cur.execute("""
-    SELECT d.doctor_id, COALESCE(SUM(a.revenue), 0) as total
-    FROM doctors d
-    LEFT JOIN appointments a ON d.doctor_id = a.doctor_id
-    WHERE d.specialty_id = 4 AND d.doctor_id < 23
-    GROUP BY d.doctor_id
-    ORDER BY total DESC
-    LIMIT 2
-""")
-cardio_rows = cur.fetchall()
-
-if len(cardio_rows) >= 2:
-    doc1_id, rev1 = cardio_rows[0]
-    doc2_id, rev2 = cardio_rows[1]
-    diff = rev1 - rev2
-    if diff > 0:
-        # Add one appointment to doc2 that closes the gap
-        # Find a cardiology service
-        card_svcs = SPECIALTY_SERVICES[4]
-        svc_id = card_svcs[0]
-        apt_date = date(2023, 6, 15)
-        cur.execute(
-            "INSERT INTO appointments VALUES (?,?,?,?,?,?,?,?)",
-            (apt_id, 10, doc2_id, apt_date.isoformat(), "Проведён", round(diff, 2), 20, svc_id)
-        )
-        apt_id += 1
-
+if cur.execute("PRAGMA foreign_key_check").fetchall():
+    raise ValueError("Нарушение внешнего ключа")
 conn.commit()
 
 # ── Summary ───────────────────────────────────────────────────────────
@@ -316,7 +261,7 @@ conn.commit()
 def count(table):
     return cur.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
 
-print(f"База данных успешно создана: {DB_PATH}")
+
 print(f"  specialties:  {count('specialties')} строк")
 print(f"  branches:     {count('branches')} строк")
 print(f"  services:     {count('services')} строк  (услуги 16–18 без приёмов)")
@@ -325,3 +270,6 @@ print(f"  doctors:      {count('doctors')} строк  (врачи 23–24 бе�
 print(f"  appointments: {count('appointments')} строк")
 
 conn.close()
+os.replace(build_path, DB_PATH)
+work.cleanup()
+print(f"База данных успешно создана: {DB_PATH}")
